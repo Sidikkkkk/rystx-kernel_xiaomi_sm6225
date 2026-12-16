@@ -1749,8 +1749,8 @@ static int write_incompressible_page(struct zram *zram, struct page *page,
 	handle = zs_malloc(zram->mem_pool, PAGE_SIZE,
 			   GFP_NOIO | __GFP_NOWARN |
 			   __GFP_HIGHMEM | __GFP_MOVABLE);
-	if (IS_ERR_VALUE(handle))
-		return PTR_ERR((void *)handle);
+	if (!handle)
+		return -ENOMEM;
 
 	if (!zram_can_store_page(zram)) {
 		zs_free(zram->mem_pool, handle);
@@ -1833,8 +1833,8 @@ static int zram_write_page(struct zram *zram, struct page *page, u32 index)
 	handle = zs_malloc(zram->mem_pool, comp_len,
 			   GFP_NOIO | __GFP_NOWARN |
 			   __GFP_HIGHMEM | __GFP_MOVABLE | __GFP_CMA);
-	if (IS_ERR_VALUE(handle)) {
-		ret = PTR_ERR((void *)handle);
+	if (!handle) {
+		ret = -ENOMEM;
 		goto out;
 	}
 
