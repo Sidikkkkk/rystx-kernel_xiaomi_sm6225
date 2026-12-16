@@ -621,7 +621,7 @@ static int smb1351_read_reg(struct smb1351_charger *chip, int reg, u8 *val)
 	*val = ret;
 
 	pm_relax(chip->dev);
-	pr_err("Reading 0x%02x=0x%02x\n", reg, *val);
+	pr_debug("Reading 0x%02x=0x%02x\n", reg, *val);
 	return 0;
 }
 
@@ -638,7 +638,7 @@ static int smb1351_write_reg(struct smb1351_charger *chip, int reg, u8 val)
 		return ret;
 	}
 	pm_relax(chip->dev);
-	pr_err("Writing 0x%02x=0x%02x\n", reg, val);
+	pr_debug("Writing 0x%02x=0x%02x\n", reg, val);
 	return 0;
 }
 
@@ -1374,7 +1374,7 @@ static int smb1351_get_prop_batt_status(struct smb1351_charger *chip)
 		return POWER_SUPPLY_STATUS_UNKNOWN;
 	}
 
-	pr_err("STATUS_4_REG(0x3A)=%x\n", reg);
+	pr_debug("STATUS_4_REG(0x3A)=%x\n", reg);
 
 	if (reg & STATUS_HOLD_OFF_BIT)
 		return POWER_SUPPLY_STATUS_NOT_CHARGING;
@@ -1442,7 +1442,7 @@ static int smb1351_get_prop_charge_type(struct smb1351_charger *chip)
 		return POWER_SUPPLY_CHARGE_TYPE_UNKNOWN;
 	}
 
-	pr_err("STATUS_4_REG(0x3A)=%x\n", reg);
+	pr_debug("STATUS_4_REG(0x3A)=%x\n", reg);
 
 	reg &= STATUS_CHG_MASK;
 
@@ -2569,7 +2569,7 @@ static int smb1351_usb_get_property(struct power_supply *psy,
 			val->intval = 1;
 		else
 			val->intval = 0;
-		pr_err("%s:usb_online=%d\n",__func__,val->intval);
+		pr_debug("%s:usb_online=%d\n",__func__,val->intval);
 			g_touchscreen_usb_pulgin.usb_plugged_in = val->intval;
 			if(g_touchscreen_usb_pulgin.valid){
 				g_touchscreen_usb_pulgin.event_callback();
@@ -2666,7 +2666,7 @@ static int smb1351_ac_get_property(struct power_supply *psy,
 			val->intval = 1;
 		else
 			val->intval = 0;
-		pr_err("%s:ac_online=%d\n",__func__,val->intval);
+		pr_debug("%s:ac_online=%d\n",__func__,val->intval);
 		break;
 	case POWER_SUPPLY_PROP_TYPE:
 		val->intval = chip->charger_type;

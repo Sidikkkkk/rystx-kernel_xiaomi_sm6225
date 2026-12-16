@@ -41,11 +41,11 @@
 #include <linux/pmic-voter.h>
 
 #undef FG_DEBUG
-#define FG_DEBUG 1
+#define FG_DEBUG 0
 
+#if FG_DEBUG
 #undef pr_debug
 #undef pr_info
-#if FG_DEBUG
 #define pr_debug pr_err
 #define pr_info pr_err
 #endif
