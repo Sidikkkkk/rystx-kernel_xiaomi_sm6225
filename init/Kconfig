@@ -100,6 +100,13 @@ config FAKE_UNAME_6_12
 
 endchoice
 
+config OPLUS
+	bool "Enable Oplus ColorOS/OOS port drivers"
+	default n
+	help
+	  Enable Oplus compatibility drivers (project info, stub/chg nodes,
+	  nandswap RAM expansion, and EROFS extensions) for ColorOS/OOS ports.
+
 config CC_HAS_ASM_GOTO
 	def_bool $(success,$(srctree)/scripts/gcc-goto.sh $(CC))
 
