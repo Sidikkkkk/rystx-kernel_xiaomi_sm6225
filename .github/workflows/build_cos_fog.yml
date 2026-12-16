@@ -61,7 +61,8 @@ jobs:
             CONFIG_MEMCG=y \
             CONFIG_MEMCG_SWAP=y \
             CONFIG_PSI=y \
-            CONFIG_QTI_CPU_ISOLATE_COOLING_DEVICE=y \
+            CONFIG_CPU_THERMAL=y \
+            CONFIG_QTI_THERMAL_LIMITS_DCVS=y \
             CONFIG_KSU=y \
             CONFIG_OVERLAY_FS=y \
             CONFIG_SDCARD_FS=y \
