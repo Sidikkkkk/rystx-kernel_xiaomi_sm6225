@@ -20,6 +20,9 @@
 #include <linux/math64.h>
 #include <linux/jiffies.h>
 #include <linux/sched.h>
+#ifdef CONFIG_TP_COMMON
+#include <linux/input/tp_common.h>
+#endif
 
 static char ufs_read_mb[32] = "0\n";
 static char ufs_write_mb[32] = "0\n";
@@ -37,6 +40,45 @@ static struct device *oplus_chg_battery_dev;
 static struct device *oplus_chg_usb_dev;
 static struct device *oplus_chg_common_dev;
 static struct device *oplus_chg_ac_dev;
+static int dt2w_proc_state;
+
+static ssize_t dt2w_proc_read(struct file *file, char __user *buf,
+			      size_t count, loff_t *ppos)
+{
+	char out[4];
+	int state = dt2w_proc_state;
+
+#ifdef CONFIG_TP_COMMON
+	state = tp_common_get_double_tap();
+#endif
+	scnprintf(out, sizeof(out), "%d\n", state ? 1 : 0);
+	return simple_read_from_buffer(buf, count, ppos, out, strlen(out));
+}
+
+static ssize_t dt2w_proc_write(struct file *file, const char __user *buf,
+			       size_t count, loff_t *ppos)
+{
+	char kbuf[8] = { 0 };
+	size_t len = min(count, sizeof(kbuf) - 1);
+	bool enable;
+
+	if (copy_from_user(kbuf, buf, len))
+		return -EFAULT;
+
+	enable = (kbuf[0] != '0' && kbuf[0] != '\0' && kbuf[0] != '\n');
+	dt2w_proc_state = enable ? 1 : 0;
+#ifdef CONFIG_TP_COMMON
+	tp_common_set_double_tap(enable);
+#endif
+	return count;
+}
+
+static const struct file_operations dt2w_proc_fops = {
+	.owner = THIS_MODULE,
+	.read = dt2w_proc_read,
+	.write = dt2w_proc_write,
+	.llseek = default_llseek,
+};
 
 #define QUICK_CHARGE_NORMAL	0
 #define QUICK_CHARGE_FAST	1
@@ -761,6 +803,7 @@ static int __init oplus_stub_nodes_init(void)
 	struct proc_dir_entry *oplus_scheduler, *sched_assist;
 	struct proc_dir_entry *oplus_afs, *oplus_mem, *oplus_healthinfo;
 	struct proc_dir_entry *devinfo, *proc_storage, *charger_dir;
+	struct proc_dir_entry *touchpanel_dir;
 
 	set_proc_owner(proc_create("bootprof", 0666, NULL, &dummy_sink_fops));
 	set_proc_owner(proc_create("theiaPwkReport", 0666, NULL, &dummy_sink_fops));
@@ -838,6 +881,15 @@ static int __init oplus_stub_nodes_init(void)
 	if (charger_dir) {
 		set_proc_owner(charger_dir);
 		set_proc_owner(proc_create("batt_health", 0444, charger_dir, &batt_health_ops));
+	}
+
+	touchpanel_dir = proc_mkdir("touchpanel", NULL);
+	if (touchpanel_dir) {
+		set_proc_owner(touchpanel_dir);
+		set_proc_owner(proc_create("double_tap_enable", 0666,
+					   touchpanel_dir, &dt2w_proc_fops));
+		set_proc_owner(proc_create("gesture_enable", 0666,
+					   touchpanel_dir, &dt2w_proc_fops));
 	}
 
 	oplus_chg_class = class_create(THIS_MODULE, "oplus_chg");

@@ -63,6 +63,8 @@ jobs:
             CONFIG_PSI=y \
             CONFIG_UNICODE=y \
             CONFIG_ANDROID_VENDOR_HOOKS=y \
+            CONFIG_BOEFFLA_WL_BLOCKER=y \
+            CONFIG_TP_COMMON=y \
             CONFIG_CPU_THERMAL=y \
             CONFIG_QTI_THERMAL_LIMITS_DCVS=y \
             CONFIG_KSU=y \
