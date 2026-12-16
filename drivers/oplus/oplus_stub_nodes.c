@@ -17,6 +17,9 @@
 #include <linux/seq_file.h>
 #include <linux/version.h>
 #include <linux/wait.h>
+#include <linux/math64.h>
+#include <linux/jiffies.h>
+#include <linux/sched.h>
 
 static char ufs_read_mb[32] = "0\n";
 static char ufs_write_mb[32] = "0\n";

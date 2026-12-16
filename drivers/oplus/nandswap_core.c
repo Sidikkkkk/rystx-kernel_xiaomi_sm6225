@@ -201,6 +201,8 @@ extern int swapin_walk_pmd_entry(pmd_t *pmd, unsigned long start,
 				 unsigned long end, struct mm_walk *walk);
 extern unsigned long nswap_reclaim_page_list(struct list_head *page_list,
 					     struct vm_area_struct *vma, bool scan);
+extern int isolate_lru_page(struct page *page);
+extern void putback_lru_page(struct page *page);
 
 static void ns_free_task(struct kref *kref)
 {
