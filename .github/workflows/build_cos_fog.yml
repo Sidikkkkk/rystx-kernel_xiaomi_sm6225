@@ -1,0 +1,192 @@
+name: Build rystX-rE-COS Kernel (Redmi 10C / fog)
+
+on:
+  push:
+    branches:
+      - rystx-re-port-cos
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ColorOS 13.1 Kernel (fog)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache cpio flex \
+            libssl-dev libelf-dev libncurses5-dev \
+            python3 python-is-python3 zip unzip curl wget zstd \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+
+      - name: Download ZyCromerZ Clang 14.0.6
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/clang"
+          curl -fsSL -o /tmp/clang.tar.gz \
+            "https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz"
+          tar -xzf /tmp/clang.tar.gz -C "$GITHUB_WORKSPACE/clang"
+          rm -f /tmp/clang.tar.gz
+          "$GITHUB_WORKSPACE/clang/bin/clang" --version
+          "$GITHUB_WORKSPACE/clang/bin/ld.lld" --version
+
+      - name: Configure defconfig (fog + ColorOS + KSU)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          ls -la drivers/kernelsu KernelSU/kernel/Kconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            stock_defconfig vendor/xiaomi/fog.config vendor/ksu.config
+
+          echo "=== Verifying required ColorOS / SwapRAM / Thermal / KSU configs ==="
+          for cfg in \
+            CONFIG_OPLUS=y \
+            CONFIG_OPLUS_OPROJECT=y \
+            CONFIG_OPLUS_NANDSWAP=y \
+            CONFIG_OPLUS_STUB_NODES=y \
+            CONFIG_OPLUS_FEATURE_EROFS=y \
+            CONFIG_EROFS_FS=y \
+            CONFIG_ZRAM_WRITEBACK=y \
+            CONFIG_MEMCG=y \
+            CONFIG_MEMCG_SWAP=y \
+            CONFIG_PSI=y \
+            CONFIG_QTI_CPU_ISOLATE_COOLING_DEVICE=y \
+            CONFIG_KSU=y \
+            CONFIG_OVERLAY_FS=y \
+            CONFIG_SDCARD_FS=y \
+            CONFIG_LTO_CLANG=y; do
+            if ! grep -qx "$cfg" out/.config; then
+              echo "ERROR: Missing expected config: $cfg"
+              grep -E "^#? ?${cfg%%=*}" out/.config || true
+              exit 1
+            fi
+          done
+          echo "All required configs verified!"
+
+      - name: Compile kernel (Image.gz)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER=Sidikkkkk
+          export KBUILD_BUILD_HOST=fog
+          set -o pipefail
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+            Image.gz 2>&1 | tee build.log
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
+
+      - name: Package AnyKernel3 flashable ZIP
+        id: package
+        run: |
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          BUILD_DATE="$(date -u +%Y%m%d-%H%M)"
+          ZIP_NAME="rystX-rE-COS-fog-KSU-${BUILD_DATE}-${SHORT_SHA}.zip"
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz
+
+          cat << 'EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=rystX-rE-COS-fog (4.19.325 | Oplus + SwapRAM + KSU)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=fog
+          device.name2=rain
+          device.name3=wind
+          supported.versions=
+          supported.patchlevels=
+          '; }
+
+          ### AnyKernel install
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          ui_print " ";
+          ui_print "  rystX-rE-COS Kernel for Redmi 10C (fog/rain/wind)";
+          ui_print "  ColorOS 13.1 | Oplus + SwapRAM + Thermal Fix + KSU";
+          ui_print "  Preserving existing TWRP/recovery ramdisk...";
+          ui_print " ";
+
+          split_boot;
+          flash_boot;
+          EOF
+
+          (cd AnyKernel3 && zip -r9 "../${ZIP_NAME}" . -x '*.git*')
+          ls -lh "${ZIP_NAME}"
+          sha256sum "${ZIP_NAME}" | tee "${ZIP_NAME}.sha256"
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: |
+            build.log
+            out/.config
+          if-no-files-found: ignore
+
+      - name: Upload AnyKernel3 ZIP and raw kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rystX-rE-COS-fog-${{ github.run_number }}
+          path: |
+            ${{ steps.package.outputs.zip_name }}
+            ${{ steps.package.outputs.zip_name }}.sha256
+            out/arch/arm64/boot/Image
+            out/arch/arm64/boot/Image.gz
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="cos-fog-latest"
+          ZIP_NAME="${{ steps.package.outputs.zip_name }}"
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          NOTES="Redmi 10C (fog/rain/wind) ColorOS 13.1 kernel based on rystx-re-port-fix (Linux 4.19.325)
+
+          Highlights:
+          - Fixed broken cpufreq_thermal_notifier (|| -> &&) and raised THERMAL_MAX_TRIPS to 16
+          - Fixed ZRAM OOM NULL deref, bypassed ipa_uc debug alloc, silenced display debug spam
+          - Ported Oplus drivers for SM6225: oplus_project (20806), oplus_stub_nodes + /sys/class/oplus_chg/* (bridged to smb1351/sh36610x), nandswap_core (/proc/nandswap/* fixing SwapRAM err=1004)
+          - Ported Oplus EROFS extensions (CONFIG_OPLUS_FEATURE_EROFS)
+          - Enabled MEMCG + MEMCG_SWAP + PSI + ZRAM_WRITEBACK + QTI_CPU_ISOLATE_COOLING_DEVICE + KernelSU (OverlayFS)
+          - AnyKernel3 uses split_boot + flash_boot to preserve TWRP ramdisk in boot_a/boot_b
+
+          Commit: ${SHORT_SHA}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes --cleanup-tag || true
+          fi
+          gh release create "$TAG" \
+            "$ZIP_NAME" "${ZIP_NAME}.sha256" \
+            --target rystx-re-port-cos \
+            --title "rystX-rE-COS fog (${SHORT_SHA})" \
+            --notes "$NOTES"
