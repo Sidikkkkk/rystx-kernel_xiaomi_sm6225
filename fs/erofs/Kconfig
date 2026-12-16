@@ -93,3 +93,10 @@ config EROFS_FS_PCPU_KTHREAD_HIPRI
 	  at higher priority.
 
 	  If unsure, say N.
+
+config OPLUS_FEATURE_EROFS
+	bool "Oplus EROFS extensions"
+	default y
+	depends on OPLUS && EROFS_FS
+	help
+	  Enable Oplus EROFS decompression margin and LZ4ASM mount flag.
