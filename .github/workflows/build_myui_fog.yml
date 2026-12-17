@@ -1,0 +1,197 @@
+name: Build rystX-rE-MYUI Kernel (Redmi 10C / fog)
+
+on:
+  push:
+    branches:
+      - rystx-re-port-myui
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build MYUI 6.5 Android 14 Kernel (fog)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \\
+            bc bison build-essential ccache cpio flex \\
+            libssl-dev libelf-dev libncurses5-dev \\
+            python3 python-is-python3 zip unzip curl wget zstd \\
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
+
+      - name: Download ZyCromerZ Clang 14.0.6
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/clang"
+          curl -fsSL -o /tmp/clang.tar.gz \\
+            "https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz"
+          tar -xzf /tmp/clang.tar.gz -C "$GITHUB_WORKSPACE/clang"
+          rm -f /tmp/clang.tar.gz
+          "$GITHUB_WORKSPACE/clang/bin/clang" --version
+          "$GITHUB_WORKSPACE/clang/bin/ld.lld" --version
+
+      - name: Configure defconfig (fog + MYUI 6.5 + KSU, 0 Oplus)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          ls -la drivers/kernelsu KernelSU/kernel/Kconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \\
+            stock_defconfig vendor/xiaomi/fog.config vendor/ksu.config
+
+          echo "=== Verifying required MYUI 6.5 / Thermal / PSI / KSU configs ==="
+          for cfg in \\
+            'CONFIG_LOCALVERSION="-rystX-rE-MYUI"' \\
+            CONFIG_FAKE_UNAME_5_10=y \\
+            CONFIG_EROFS_FS=y \\
+            CONFIG_ZRAM_WRITEBACK=y \\
+            CONFIG_MEMCG=y \\
+            CONFIG_MEMCG_SWAP=y \\
+            CONFIG_PSI=y \\
+            CONFIG_UNICODE=y \\
+            CONFIG_ANDROID_VENDOR_HOOKS=y \\
+            CONFIG_BOEFFLA_WL_BLOCKER=y \\
+            CONFIG_CPU_THERMAL=y \\
+            CONFIG_QTI_THERMAL_LIMITS_DCVS=y \\
+            CONFIG_KSU=y \\
+            CONFIG_OVERLAY_FS=y \\
+            CONFIG_SDCARD_FS=y \\
+            CONFIG_LTO_CLANG=y; do
+            if ! grep -qx "$cfg" out/.config; then
+              echo "ERROR: Missing expected config: $cfg"
+              grep -E "^#? ?${cfg%%=*}" out/.config || true
+              exit 1
+            fi
+          done
+          if grep -q "CONFIG_OPLUS" out/.config; then
+            echo "ERROR: Unexpected CONFIG_OPLUS found in MYUI config!"
+            exit 1
+          fi
+          echo "All MYUI 6.5 configs verified (0 Oplus/COS)!"
+
+      - name: Compile kernel (Image.gz)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER=Sidikkkkk
+          export KBUILD_BUILD_HOST=fog-myui
+          set -o pipefail
+          make -j"$(nproc)" O=out ARCH=arm64 \\
+            LLVM=1 LLVM_IAS=1 \\
+            CROSS_COMPILE=aarch64-linux-gnu- \\
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \\
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \\
+            Image.gz 2>&1 | tee build.log
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
+
+      - name: Package AnyKernel3 flashable ZIP
+        id: package
+        run: |
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          BUILD_DATE="$(date -u +%Y%m%d-%H%M)"
+          ZIP_NAME="rystX-rE-MYUI-fog-KSU-${BUILD_DATE}-${SHORT_SHA}.zip"
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/Image.gz
+
+          cat << 'EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=rystX-rE-MYUI-fog (4.19.325 | MYUI 6.5 A14 + Thermal/smaps Fix + KSU)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=fog
+          device.name2=rain
+          device.name3=wind
+          supported.versions=
+          supported.patchlevels=
+          '; }
+
+          ### AnyKernel install
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          ui_print " ";
+          ui_print "  rystX-rE-MYUI Kernel for Redmi 10C (fog/rain/wind)";
+          ui_print "  MYUI 6.5 Android 14 | Native smaps + Thermal + Danda Fixes + KSU";
+          ui_print "  Preserving existing OrangeFox/TWRP ramdisk...";
+          ui_print " ";
+
+          split_boot;
+          flash_boot;
+          EOF
+
+          (cd AnyKernel3 && zip -r9 "../${ZIP_NAME}" . -x '*.git*')
+          ls -lh "${ZIP_NAME}"
+          sha256sum "${ZIP_NAME}" | tee "${ZIP_NAME}.sha256"
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-myui-${{ github.run_number }}
+          path: |
+            build.log
+            out/.config
+          if-no-files-found: ignore
+
+      - name: Upload AnyKernel3 ZIP and raw kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rystX-rE-MYUI-fog-${{ github.run_number }}
+          path: |
+            ${{ steps.package.outputs.zip_name }}
+            ${{ steps.package.outputs.zip_name }}.sha256
+            out/arch/arm64/boot/Image
+            out/arch/arm64/boot/Image.gz
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="myui-fog-latest"
+          ZIP_NAME="${{ steps.package.outputs.zip_name }}"
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          NOTES="Redmi 10C (fog/rain/wind) MYUI 6.5 (Android 14) kernel based on clean rystx-re-port-fix (Linux 4.19.325, 0 Oplus/COS HALs)
+
+          Highlights:
+          - Native /proc/<pid>/smaps fix in fs/proc/task_mmu.c (fixes Android 14 libmeminfo & MYUI Launcher Clear All 0 MB)
+          - Fixed broken cpufreq_thermal_notifier (|| -> &&), raised THERMAL_MAX_TRIPS to 16, fixed qcom-cpufreq-hw throttle poll, and defaulted mi_thermald sconfig=0 for MYUI
+          - Cherry-picked Danda420 stability fixes: ZRAM OOM NULL deref + 4.19 writeback API + ipa_uc suspend panic bypass
+          - Added Boeffla wakelock blocker v1.1.0 & silenced sh366101/smb1351/aw87xxx/display debug log spam
+          - Tuned for MYUI 6.5 Android 14: FAKE_UNAME_5_10, PSI + MEMCG (Moto lmkd), ZRAM_WRITEBACK, standard EROFS, UNICODE (F2FS casefold), KernelSU + OverlayFS
+          - AnyKernel3 preserves OrangeFox/TWRP ramdisk in boot_a/boot_b
+
+          Commit: ${SHORT_SHA}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes --cleanup-tag || true
+          fi
+          gh release create "$TAG" \\
+            "$ZIP_NAME" "${ZIP_NAME}.sha256" out/arch/arm64/boot/Image.gz \\
+            --target rystx-re-port-myui \\
+            --title "rystX-rE-MYUI fog (${SHORT_SHA})" \\
+            --notes "$NOTES"
