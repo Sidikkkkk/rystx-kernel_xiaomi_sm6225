@@ -24,16 +24,16 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \\
-            bc bison build-essential ccache cpio flex \\
-            libssl-dev libelf-dev libncurses5-dev \\
-            python3 python-is-python3 zip unzip curl wget zstd \\
+          sudo apt-get install -y \
+            bc bison build-essential ccache cpio flex \
+            libssl-dev libelf-dev libncurses5-dev \
+            python3 python-is-python3 zip unzip curl wget zstd \
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
 
       - name: Download ZyCromerZ Clang 14.0.6
         run: |
           mkdir -p "$GITHUB_WORKSPACE/clang"
-          curl -fsSL -o /tmp/clang.tar.gz \\
+          curl -fsSL -o /tmp/clang.tar.gz \
             "https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz"
           tar -xzf /tmp/clang.tar.gz -C "$GITHUB_WORKSPACE/clang"
           rm -f /tmp/clang.tar.gz
@@ -46,26 +46,26 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
           ls -la drivers/kernelsu KernelSU/kernel/Kconfig
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \\
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             stock_defconfig vendor/xiaomi/fog.config vendor/ksu.config
 
           echo "=== Verifying required MYUI 6.5 / Thermal / PSI / KSU configs ==="
-          for cfg in \\
-            'CONFIG_LOCALVERSION="-rystX-rE-MYUI"' \\
-            CONFIG_FAKE_UNAME_5_10=y \\
-            CONFIG_EROFS_FS=y \\
-            CONFIG_ZRAM_WRITEBACK=y \\
-            CONFIG_MEMCG=y \\
-            CONFIG_MEMCG_SWAP=y \\
-            CONFIG_PSI=y \\
-            CONFIG_UNICODE=y \\
-            CONFIG_ANDROID_VENDOR_HOOKS=y \\
-            CONFIG_BOEFFLA_WL_BLOCKER=y \\
-            CONFIG_CPU_THERMAL=y \\
-            CONFIG_QTI_THERMAL_LIMITS_DCVS=y \\
-            CONFIG_KSU=y \\
-            CONFIG_OVERLAY_FS=y \\
-            CONFIG_SDCARD_FS=y \\
+          for cfg in \
+            'CONFIG_LOCALVERSION="-rystX-rE-MYUI"' \
+            CONFIG_FAKE_UNAME_5_10=y \
+            CONFIG_EROFS_FS=y \
+            CONFIG_ZRAM_WRITEBACK=y \
+            CONFIG_MEMCG=y \
+            CONFIG_MEMCG_SWAP=y \
+            CONFIG_PSI=y \
+            CONFIG_UNICODE=y \
+            CONFIG_ANDROID_VENDOR_HOOKS=y \
+            CONFIG_BOEFFLA_WL_BLOCKER=y \
+            CONFIG_CPU_THERMAL=y \
+            CONFIG_QTI_THERMAL_LIMITS_DCVS=y \
+            CONFIG_KSU=y \
+            CONFIG_OVERLAY_FS=y \
+            CONFIG_SDCARD_FS=y \
             CONFIG_LTO_CLANG=y; do
             if ! grep -qx "$cfg" out/.config; then
               echo "ERROR: Missing expected config: $cfg"
@@ -87,11 +87,11 @@ jobs:
           export KBUILD_BUILD_USER=Sidikkkkk
           export KBUILD_BUILD_HOST=fog-myui
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 \\
-            LLVM=1 LLVM_IAS=1 \\
-            CROSS_COMPILE=aarch64-linux-gnu- \\
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \\
-            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \\
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
             Image.gz 2>&1 | tee build.log
           ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
 
@@ -190,8 +190,8 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release delete "$TAG" --yes --cleanup-tag || true
           fi
-          gh release create "$TAG" \\
-            "$ZIP_NAME" "${ZIP_NAME}.sha256" out/arch/arm64/boot/Image.gz \\
-            --target rystx-re-port-myui \\
-            --title "rystX-rE-MYUI fog (${SHORT_SHA})" \\
+          gh release create "$TAG" \
+            "$ZIP_NAME" "${ZIP_NAME}.sha256" out/arch/arm64/boot/Image.gz \
+            --target rystx-re-port-myui \
+            --title "rystX-rE-MYUI fog (${SHORT_SHA})" \
             --notes "$NOTES"
